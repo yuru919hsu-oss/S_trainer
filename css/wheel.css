@@ -220,6 +220,22 @@ body, html {
     font-weight: 700;
 }
 
+/* 煞車已放開 (怠速滑行中) */
+.brake-pedal.released {
+    background: linear-gradient(180deg, #14532d, #166534);
+    border-color: #22c55e;
+    box-shadow: 0 0 14px rgba(34, 197, 94, 0.35);
+}
+
+.brake-pedal.released .pedal-title {
+    color: #ffffff;
+}
+
+.brake-pedal.released .pedal-sub {
+    color: #bbf7d0;
+    font-weight: 700;
+}
+
 /* 中欄：虛擬方向盤 */
 .col-center {
     display: flex;

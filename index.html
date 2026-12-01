@@ -50,11 +50,11 @@
             </div>
         </div>
 
-        <!-- 教練動態口訣語音/文字提示卡片 -->
+        <!-- 教練動態口訣提示卡片 (移至上方天空處，不擋駕駛視野) -->
         <div id="coach-hint-card" class="coach-hint-card">
             <div class="coach-badge">👨‍🏫 教練看點口訣</div>
             <div id="coach-hint-text" class="coach-hint-text">
-                起步準備：打入 D 檔，車頭對齊車道中央緩慢前行
+                起步準備：打入 D 檔並放開煞車，車頭對齊車道中央緩慢前行
             </div>
         </div>
 
@@ -67,6 +67,7 @@
         <div class="bottom-cockpit-bar">
             <!-- 左照後鏡 -->
             <div class="mirror-box left">
+                <canvas id="left-mirror-canvas" class="mirror-canvas"></canvas>
                 <div class="mirror-header">
                     <span class="mirror-label">左照後鏡</span>
                     <span class="mirror-hint">前門把與黑管約 1 拳 (15cm)</span>
@@ -81,8 +82,13 @@
             <!-- 中央駕駛儀表盤 -->
             <div class="dashboard-center">
                 <div class="dash-item">
-                    <div class="dash-label">檔位</div>
-                    <div id="gear-display" class="gear-badge P">P</div>
+                    <div class="dash-label">檔位 (可點擊切換)</div>
+                    <div class="pc-gear-switch">
+                        <button id="pc-gear-p" class="pc-gear-btn active P" data-gear="P">P</button>
+                        <button id="pc-gear-d" class="pc-gear-btn D" data-gear="D">D</button>
+                        <button id="pc-gear-r" class="pc-gear-btn R" data-gear="R">R</button>
+                    </div>
+                    <div id="gear-display" class="gear-badge P" style="display:none;">P</div>
                 </div>
 
                 <div class="dash-item">
@@ -98,13 +104,14 @@
                 </div>
 
                 <div class="dash-item">
-                    <div class="dash-label">煞車狀態</div>
-                    <div id="brake-status-display" class="brake-status-badge held">P 檔停車中</div>
+                    <div class="dash-label">煞車狀態 (點擊/空白鍵)</div>
+                    <button id="brake-status-display" class="brake-status-badge held">P 檔停車中</button>
                 </div>
             </div>
 
             <!-- 右照後鏡 -->
             <div class="mirror-box right">
+                <canvas id="right-mirror-canvas" class="mirror-canvas"></canvas>
                 <div class="mirror-header">
                     <span class="mirror-label">右照後鏡</span>
                     <span class="mirror-hint">前門把與黑管約 1 拳 (15cm)</span>
@@ -135,7 +142,7 @@
                 電腦鍵盤快速鍵：<br>
                 <span class="kbd">P</span> P檔停車 | <span class="kbd">W</span> D檔前進 | <span class="kbd">S</span> R檔倒車<br>
                 <span class="kbd">←</span> <span class="kbd">→</span> 或 <span class="kbd">A</span> <span class="kbd">D</span> 打滿1.5圈 | <span class="kbd">C</span> 回正0°<br>
-                <span class="kbd">空白鍵</span> 踩煞車 | <span class="kbd">M</span> 教練示範教學 | <span class="kbd">R</span> 重置
+                <span class="kbd">空白鍵</span> 切換煞車 | <span class="kbd">M</span> 教練示範教學 | <span class="kbd">R</span> 重置
             </p>
 
             <button id="close-qr-btn" class="btn-close">關閉視窗</button>

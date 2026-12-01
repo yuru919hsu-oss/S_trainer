@@ -1,5 +1,5 @@
 // S-Curve Driving Simulator - Main Application
-// 電腦端主程式：3D 視角、照後鏡渲染、鳥瞰圖、P/D/R檔位、智慧煞車、教練示範 Autopilot
+// 電腦端主程式：標準右手坐標系 (-Z 前進)、真鏡面反射照後鏡、鳥瞰圖、P/D/R 檔位、教練示範 Autopilot
 
 document.addEventListener('DOMContentLoaded', () => {
     const track = new SCurveTrack();
@@ -10,8 +10,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const minimapCanvas = document.getElementById('minimap-canvas');
     const minimapCtx = minimapCanvas.getContext('2d');
     const minimapStatusDot = document.getElementById('minimap-status-dot');
+    const leftMirrorCanvas = document.getElementById('left-mirror-canvas');
+    const rightMirrorCanvas = document.getElementById('right-mirror-canvas');
+    const leftMirrorCtx = leftMirrorCanvas.getContext('2d');
+    const rightMirrorCtx = rightMirrorCanvas.getContext('2d');
+
     const alarmBanner = document.getElementById('alarm-banner');
     const gearDisplay = document.getElementById('gear-display');
+    const pcGearButtons = {
+        P: document.getElementById('pc-gear-p'),
+        D: document.getElementById('pc-gear-d'),
+        R: document.getElementById('pc-gear-r')
+    };
     const speedDisplay = document.getElementById('speed-display');
     const wheelTurnsDisplay = document.getElementById('wheel-turns-display');
     const brakeStatusDisplay = document.getElementById('brake-status-display');
@@ -29,6 +39,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const copyUrlBtn = document.getElementById('copy-url-btn');
     const phoneUrlInput = document.getElementById('phone-url-input');
     const qrcodeContainer = document.getElementById('qrcode-container');
+
+    const MIRROR_W = 250;
+    const MIRROR_H = 155;
 
     let scene, renderer;
     let mainCamera;
@@ -54,6 +67,14 @@ document.addEventListener('DOMContentLoaded', () => {
     // 速度模式設定 (預設駕訓班超慢速)
     let isSlowTrainingSpeed = true;
 
+    function syncMirrorCanvasResolution() {
+        const dpr = renderer ? renderer.getPixelRatio() : Math.min(window.devicePixelRatio || 1, 2);
+        leftMirrorCanvas.width = Math.round(MIRROR_W * dpr);
+        leftMirrorCanvas.height = Math.round(MIRROR_H * dpr);
+        rightMirrorCanvas.width = Math.round(MIRROR_W * dpr);
+        rightMirrorCanvas.height = Math.round(MIRROR_H * dpr);
+    }
+
     // ==========================================
     // Three.js 3D 渲染與場景建立
     // ==========================================
@@ -63,16 +84,18 @@ document.addEventListener('DOMContentLoaded', () => {
         scene.fog = new THREE.FogExp2(0x8fa3b5, 0.015);
 
         mainCamera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 150);
-        leftMirrorCamera = new THREE.PerspectiveCamera(55, 250 / 155, 0.1, 50);
-        rightMirrorCamera = new THREE.PerspectiveCamera(55, 250 / 155, 0.1, 50);
+        leftMirrorCamera = new THREE.PerspectiveCamera(55, MIRROR_W / MIRROR_H, 0.1, 50);
+        rightMirrorCamera = new THREE.PerspectiveCamera(55, MIRROR_W / MIRROR_H, 0.1, 50);
 
         renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.autoClear = false;
         container.appendChild(renderer.domElement);
+
+        syncMirrorCanvasResolution();
 
         const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
         scene.add(ambientLight);
@@ -84,10 +107,10 @@ document.addEventListener('DOMContentLoaded', () => {
         dirLight.shadow.mapSize.height = 2048;
         dirLight.shadow.camera.near = 0.5;
         dirLight.shadow.camera.far = 100;
-        dirLight.shadow.camera.left = -30;
-        dirLight.shadow.camera.right = 30;
-        dirLight.shadow.camera.top = 30;
-        dirLight.shadow.camera.bottom = -30;
+        dirLight.shadow.camera.left = -35;
+        dirLight.shadow.camera.right = 35;
+        dirLight.shadow.camera.top = 35;
+        dirLight.shadow.camera.bottom = -35;
         scene.add(dirLight);
 
         buildEnvironment();
@@ -138,8 +161,7 @@ document.addEventListener('DOMContentLoaded', () => {
         roadGeo.computeVertexNormals();
 
         const roadMat = new THREE.MeshLambertMaterial({
-            color: 0x22252a,
-            roughness: 0.85
+            color: 0x22252a
         });
         const roadMesh = new THREE.Mesh(roadGeo, roadMat);
         roadMesh.receiveShadow = true;
@@ -173,7 +195,7 @@ document.addEventListener('DOMContentLoaded', () => {
         buildCurbs(track.rightBorder, false, roadGroup);
 
         // 起點線與終點停止線標記 (白線)
-        buildStopLine(0, -6.0, track.laneWidth, roadGroup);
+        buildStopLine(0, 5.5, track.laneWidth, roadGroup);
         const endPt = track.centerPoints[track.centerPoints.length - 8];
         buildStopLine(endPt.x, endPt.z, track.laneWidth, roadGroup);
 
@@ -207,8 +229,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const midX = (p1.x + p2.x) / 2;
             const midZ = (p1.z + p2.z) / 2;
 
-            const nx = -dz / len * sign;
-            const nz = dx / len * sign;
+            // 前進方向 (dx, dz)，左側法線為 (dz, -dx)
+            const nx = (dz / len) * sign;
+            const nz = (-dx / len) * sign;
 
             const curbGeo = new THREE.BoxGeometry(curbWidth, curbHeight, len);
             const isYellow = (Math.floor(i / 6) % 2 === 0);
@@ -234,6 +257,7 @@ document.addEventListener('DOMContentLoaded', () => {
             metalness: 0.1
         });
 
+        // 局部坐標：-Z 為車頭前方，+Z 為車尾，-X 為左側，+X 為右側
         // 1. 車身
         const bodyGeo = new THREE.BoxGeometry(car.width, 0.7, car.length);
         const bodyMesh = new THREE.Mesh(bodyGeo, bodyPaintMat);
@@ -241,11 +265,11 @@ document.addEventListener('DOMContentLoaded', () => {
         bodyMesh.castShadow = true;
         carMeshGroup.add(bodyMesh);
 
-        // 2. 引擎蓋 (車頭蓋)
+        // 2. 引擎蓋 (位於前方 -Z)
         const hoodGeo = new THREE.BoxGeometry(car.width * 0.94, 0.18, 1.35);
         const hoodMesh = new THREE.Mesh(hoodGeo, bodyPaintMat);
-        hoodMesh.position.set(0, 0.76, 1.25);
-        hoodMesh.rotation.x = 0.08;
+        hoodMesh.position.set(0, 0.76, -1.25);
+        hoodMesh.rotation.x = -0.08;
         carMeshGroup.add(hoodMesh);
 
         // 雨刷噴水孔標記 (教練對齊重點)
@@ -253,22 +277,22 @@ document.addEventListener('DOMContentLoaded', () => {
         const nozzleMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
 
         const leftNozzle = new THREE.Mesh(nozzleGeo, nozzleMat);
-        leftNozzle.position.set(-0.35, 0.88, 0.75);
+        leftNozzle.position.set(-0.35, 0.88, -0.75);
         carMeshGroup.add(leftNozzle);
 
         const rightNozzle = new THREE.Mesh(nozzleGeo, nozzleMat);
-        rightNozzle.position.set(0.35, 0.88, 0.75);
+        rightNozzle.position.set(0.35, 0.88, -0.75);
         carMeshGroup.add(rightNozzle);
 
         // 擋風玻璃教練紅點貼紙 (輔助看點)
         const stickerGeo = new THREE.CircleGeometry(0.025, 16);
         const stickerMat = new THREE.MeshBasicMaterial({ color: 0xff1744, side: THREE.DoubleSide });
         const coachSticker = new THREE.Mesh(stickerGeo, stickerMat);
-        coachSticker.position.set(-0.35, 1.05, 0.65);
-        coachSticker.rotation.x = -0.4;
+        coachSticker.position.set(-0.35, 1.05, -0.65);
+        coachSticker.rotation.x = 0.4;
         carMeshGroup.add(coachSticker);
 
-        // 3. 擋風玻璃
+        // 3. 車艙與擋風玻璃
         const cabinGeo = new THREE.BoxGeometry(car.width * 0.88, 0.55, 1.8);
         const glassMat = new THREE.MeshPhysicalMaterial({
             color: 0x90b0d0,
@@ -277,7 +301,7 @@ document.addEventListener('DOMContentLoaded', () => {
             roughness: 0.1
         });
         const cabinMesh = new THREE.Mesh(cabinGeo, glassMat);
-        cabinMesh.position.set(0, 1.15, -0.2);
+        cabinMesh.position.set(0, 1.15, 0.2);
         carMeshGroup.add(cabinMesh);
 
         // 4. 前門把手 (教練口訣核心看點：亮銀色門把！)
@@ -289,30 +313,30 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         const leftHandle = new THREE.Mesh(handleGeo, handleMat);
-        leftHandle.position.set(-car.width / 2 - 0.04, 0.78, 0.15);
+        leftHandle.position.set(-car.width / 2 - 0.04, 0.78, -0.15);
         carMeshGroup.add(leftHandle);
 
         const rightHandle = new THREE.Mesh(handleGeo, handleMat);
-        rightHandle.position.set(car.width / 2 + 0.04, 0.78, 0.15);
+        rightHandle.position.set(car.width / 2 + 0.04, 0.78, -0.15);
         carMeshGroup.add(rightHandle);
 
         // 5. 照後鏡外殼
         const mirrorHousingGeo = new THREE.BoxGeometry(0.24, 0.15, 0.12);
         const leftHousing = new THREE.Mesh(mirrorHousingGeo, bodyPaintMat);
-        leftHousing.position.set(-car.width / 2 - 0.15, 0.98, 0.55);
-        leftHousing.rotation.y = 0.2;
+        leftHousing.position.set(-car.width / 2 - 0.15, 0.98, -0.55);
+        leftHousing.rotation.y = -0.2;
         carMeshGroup.add(leftHousing);
 
         const rightHousing = new THREE.Mesh(mirrorHousingGeo, bodyPaintMat);
-        rightHousing.position.set(car.width / 2 + 0.15, 0.98, 0.55);
-        rightHousing.rotation.y = -0.2;
+        rightHousing.position.set(car.width / 2 + 0.15, 0.98, -0.55);
+        rightHousing.rotation.y = 0.2;
         carMeshGroup.add(rightHousing);
 
-        // 6. 駕駛座方向盤 (擬真 540 度)
+        // 6. 駕駛座方向盤 (台灣左駕，位於左側 -X)
         const wheelGeo = new THREE.TorusGeometry(0.2, 0.025, 12, 32);
         const wheelMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.7 });
         steeringWheelMesh = new THREE.Mesh(wheelGeo, wheelMat);
-        steeringWheelMesh.position.set(-0.38, 0.96, 0.1);
+        steeringWheelMesh.position.set(-0.38, 0.96, -0.1);
         steeringWheelMesh.rotation.x = -0.4;
         carMeshGroup.add(steeringWheelMesh);
 
@@ -341,7 +365,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const guides = car.getReverseGuidelines(5.0, 16);
         const lineMat = new THREE.LineBasicMaterial({
             color: 0x22c55e,
-            linewidth: 3,
             transparent: true,
             opacity: 0.85
         });
@@ -362,48 +385,20 @@ document.addEventListener('DOMContentLoaded', () => {
         mainCamera.aspect = w / h;
         mainCamera.updateProjectionMatrix();
         renderer.setSize(w, h);
+        syncMirrorCanvasResolution();
     }
 
-    // 照後鏡攝影機視角更新 (精準對齊門把與地面感應黑管)
+    // 照後鏡攝影機視角更新 (精準對齊門把與地面感應黑管，之後經由 CSS scaleX(-1) 呈現金屬鏡真實倒影)
     function updateMirrors() {
-        const cosH = Math.cos(car.heading);
-        const sinH = Math.sin(car.heading);
+        const leftCamPos = car.localToWorld(-car.width / 2 - 0.18, -0.55);
+        const leftTarget = car.localToWorld(-car.width / 2 - 0.25, 2.5);
+        leftMirrorCamera.position.set(leftCamPos.x, 0.98, leftCamPos.z);
+        leftMirrorCamera.lookAt(leftTarget.x, 0.10, leftTarget.z);
 
-        const lxLocal = -car.width / 2 - 0.18;
-        const lyLocal = 0.98;
-        const lzLocal = 0.55;
-
-        leftMirrorCamera.position.set(
-            car.x + (lxLocal * cosH + lzLocal * sinH),
-            lyLocal,
-            car.z + (-lxLocal * sinH + lzLocal * cosH)
-        );
-
-        const targetLx = -car.width / 2 - 0.25;
-        const targetLz = -2.5;
-        leftMirrorCamera.lookAt(
-            car.x + (targetLx * cosH + targetLz * sinH),
-            0.1,
-            car.z + (-targetLx * sinH + targetLz * cosH)
-        );
-
-        const rxLocal = car.width / 2 + 0.18;
-        const ryLocal = 0.98;
-        const rzLocal = 0.55;
-
-        rightMirrorCamera.position.set(
-            car.x + (rxLocal * cosH + rzLocal * sinH),
-            ryLocal,
-            car.z + (-rxLocal * sinH + rzLocal * cosH)
-        );
-
-        const targetRx = car.width / 2 + 0.25;
-        const targetRz = -2.5;
-        rightMirrorCamera.lookAt(
-            car.x + (targetRx * cosH + targetRz * sinH),
-            0.1,
-            car.z + (-targetRx * sinH + targetRz * cosH)
-        );
+        const rightCamPos = car.localToWorld(car.width / 2 + 0.18, -0.55);
+        const rightTarget = car.localToWorld(car.width / 2 + 0.25, 2.5);
+        rightMirrorCamera.position.set(rightCamPos.x, 0.98, rightCamPos.z);
+        rightMirrorCamera.lookAt(rightTarget.x, 0.10, rightTarget.z);
     }
 
     // ==========================================
@@ -417,12 +412,18 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         start() {
+            // 先重置車輛 (傳入 true 避免重置時把自己停止)
+            resetCarToStart(true);
+
             this.active = true;
             this.mode = 'FORWARD';
             this.pauseTimer = 0;
-            resetCarToStart();
+
             car.setGear('D');
             car.setBrake(false);
+            updateGearAndBrakeUI();
+            syncStateToPhone();
+
             btnDemoMode.textContent = '⏹️ 停止示範 (我來開)';
             btnDemoMode.classList.add('active');
         }
@@ -433,50 +434,53 @@ document.addEventListener('DOMContentLoaded', () => {
             btnDemoMode.textContent = '🎬 教練完美示範教學';
             btnDemoMode.classList.remove('active');
             car.setBrake(true);
-            coachHintText.textContent = '示範結束，你隨時可以切換 D 檔開始練習！';
+            updateGearAndBrakeUI();
+            syncStateToPhone();
+            coachHintText.textContent = '示範已停止！目前為煞車停車狀態，點一下「煞車」或切入 D 檔即可接手練習。';
         }
 
         update(dt) {
             if (!this.active) return;
 
-            const { index, zone } = track.getZoneInfo(car.x, car.z);
+            const { index } = track.getZoneInfo(car.x, car.z);
 
             if (this.mode === 'FORWARD') {
                 car.setGear('D');
                 car.setBrake(false);
 
                 if (index < 35) {
-                    coachHintText.textContent = '【入口直行】車身對齊車道中央，怠速微速緩慢進彎...';
+                    coachHintText.textContent = '【示範：入口直行】車身對齊車道中央，怠速微速緩慢進彎...';
                 } else if (index < 145) {
-                    coachHintText.textContent = '【第一彎（左彎）】方向盤向左打滿 1.5 圈！注意看左後照鏡：維持左前門把與黑管約 1 拳寬（15cm）';
+                    coachHintText.textContent = '【示範：第一彎（左彎）】方向盤向左打滿！注意看左後照鏡：維持左前門把與黑管約 1 拳寬';
                 } else if (index < 175) {
-                    coachHintText.textContent = '【兩彎交接處】車身拉直對齊中線，方向盤迅速回正 1.5 圈，筆直向前慢行';
+                    coachHintText.textContent = '【示範：交接回正】車身拉直對齊中線，方向盤迅速回正 1.5 圈，筆直向前慢行';
                 } else if (index < 275) {
-                    coachHintText.textContent = '【第二彎（右彎）】方向盤向右打滿 1.5 圈！改看右後照鏡：維持右門把與黑管約 1 拳寬';
+                    coachHintText.textContent = '【示範：第二彎（右彎）】方向盤向右打滿！改看右後照鏡：維持右前門把與黑管約 1 拳寬';
                 } else {
-                    coachHintText.textContent = '【抵達終點線】回正方向盤，踩煞車停妥於終點線！準備換 R 檔倒車出彎...';
+                    coachHintText.textContent = '【示範：抵達終點線】回正方向盤，踩煞車停妥於終點線！準備換 R 檔倒車出彎...';
                 }
 
-                // 前進 Pure Pursuit 軌跡追蹤
                 if (index >= track.centerPoints.length - 8) {
                     this.mode = 'PAUSE_AT_END';
                     this.pauseTimer = 2.0;
                     car.setBrake(true);
+                    syncStateToPhone();
                     return;
                 }
 
                 const lookIdx = Math.min(track.centerPoints.length - 1, index + 12);
                 const target = track.centerPoints[lookIdx];
-                this.steerToward(target.x, target.z, false);
+                this.steerToward(target.x, target.z, dt);
 
             } else if (this.mode === 'PAUSE_AT_END') {
                 car.setBrake(true);
                 this.pauseTimer -= dt;
-                coachHintText.textContent = `【切換 R 檔】停妥完成！${this.pauseTimer.toFixed(1)} 秒後開始示範倒車出彎...`;
+                coachHintText.textContent = `【示範：切換 R 檔】停妥完成！${Math.max(0, this.pauseTimer).toFixed(1)} 秒後開始示範倒車出彎...`;
                 if (this.pauseTimer <= 0) {
                     this.mode = 'REVERSE';
                     car.setGear('R');
                     car.setBrake(false);
+                    syncStateToPhone();
                 }
 
             } else if (this.mode === 'REVERSE') {
@@ -484,33 +488,35 @@ document.addEventListener('DOMContentLoaded', () => {
                 car.setBrake(false);
 
                 if (index > 250) {
-                    coachHintText.textContent = '【倒車第一彎】切換 R 檔，方向盤向右打滿，看右後照鏡保持右後輪及門把與黑管 1 拳寬';
+                    coachHintText.textContent = '【示範：倒車第一彎】R 檔右轉，看右後照鏡保持右門把與黑管 1 拳寬';
                 } else if (index > 155) {
-                    coachHintText.textContent = '【倒車交接處】車身與安全島平行時迅速回正 1.5 圈，直線向後倒退';
+                    coachHintText.textContent = '【示範：倒車交接處】車身與安全島平行時迅速回正 1.5 圈，直線向後倒退';
                 } else if (index > 40) {
-                    coachHintText.textContent = '【倒車第二彎】換看左後照鏡，方向盤向左打滿 1.5 圈，維持左門把與黑管 1 拳寬';
+                    coachHintText.textContent = '【示範：倒車第二彎】換看左後照鏡，方向盤向左打，維持左門把與黑管 1 拳寬';
                 } else {
-                    coachHintText.textContent = '【順利出彎】回正方向盤，平穩倒退回到起點停止線！';
+                    coachHintText.textContent = '【示範：順利出彎】回正方向盤，平穩倒退回到起點停止線！';
                 }
 
                 if (index <= 5) {
                     this.mode = 'FINISHED';
+                    this.active = false;
                     car.setGear('P');
                     car.setBrake(true);
-                    coachHintText.textContent = '🎉【示範完成】完美零壓線完成 S 型曲線進退！點擊重置或開始練習！';
+                    updateGearAndBrakeUI();
+                    syncStateToPhone();
+                    coachHintText.textContent = '🎉【示範完成】完美零壓線完成 S 型曲線進退！點「重置回起點」或切換 D 檔開始練習！';
                     btnDemoMode.textContent = '🎬 教練完美示範教學';
                     btnDemoMode.classList.remove('active');
-                    this.active = false;
                     return;
                 }
 
                 const lookIdx = Math.max(0, index - 14);
                 const target = track.centerPoints[lookIdx];
-                this.steerToward(target.x, target.z, true);
+                this.steerToward(target.x, target.z, dt);
             }
         }
 
-        steerToward(tx, tz, isReverse) {
+        steerToward(tx, tz, dt) {
             const dx = tx - car.x;
             const dz = tz - car.z;
             const cosH = Math.cos(car.heading);
@@ -527,11 +533,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const diff = targetDeg - car.steeringWheelAngle;
             const rate = 450;
-            car.setSteeringWheelAngle(car.steeringWheelAngle + Math.max(-rate * 0.05, Math.min(rate * 0.05, diff)));
+            const stepDt = Math.max(dt, 0.016);
+            car.setSteeringWheelAngle(car.steeringWheelAngle + Math.max(-rate * stepDt, Math.min(rate * stepDt, diff)));
         }
     }
 
     const autopilot = new AutopilotController();
+
+    function syncStateToPhone() {
+        if (hostPeer) {
+            hostPeer.send({
+                type: 'sync_state',
+                gear: car.gear,
+                isBraking: car.isBraking,
+                angle: car.steeringWheelAngle
+            });
+        }
+    }
 
     // ==========================================
     // 鍵盤與按鈕互動監聽
@@ -546,8 +564,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.code === 'KeyW') setGear('D');
         if (e.code === 'KeyS') setGear('R');
         if (e.code === 'Space') toggleBrake();
-        if (e.code === 'KeyC') car.setSteeringWheelAngle(0);
-        if (e.code === 'KeyR') resetCarToStart();
+        if (e.code === 'KeyC') {
+            if (autopilot.active) autopilot.stop();
+            car.setSteeringWheelAngle(0);
+        }
+        if (e.code === 'KeyR') resetCarToStart(false);
         if (e.code === 'KeyM') toggleDemoMode();
     });
 
@@ -558,16 +579,18 @@ document.addEventListener('DOMContentLoaded', () => {
     function setGear(gear) {
         if (autopilot.active) autopilot.stop();
         car.setGear(gear);
-        updateGearAndBrakeUI();
-        if (hostPeer) {
-            hostPeer.send({ type: 'telemetry', gear: car.gear, isBraking: car.isBraking });
+        if (gear === 'P') {
+            car.setBrake(true);
         }
+        updateGearAndBrakeUI();
+        syncStateToPhone();
     }
 
     function toggleBrake() {
         if (autopilot.active) autopilot.stop();
         car.setBrake(!car.isBraking);
         updateGearAndBrakeUI();
+        syncStateToPhone();
     }
 
     function toggleDemoMode() {
@@ -576,6 +599,16 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             autopilot.start();
         }
+    }
+
+    Object.entries(pcGearButtons).forEach(([gear, btn]) => {
+        if (btn) {
+            btn.addEventListener('click', () => setGear(gear));
+        }
+    });
+
+    if (brakeStatusDisplay) {
+        brakeStatusDisplay.addEventListener('click', toggleBrake);
     }
 
     function handleKeyboardSteering(dt) {
@@ -592,20 +625,22 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    function resetCarToStart() {
-        if (autopilot.active) autopilot.stop();
+    function resetCarToStart(keepAutopilot = false) {
+        if (!keepAutopilot && autopilot.active) {
+            autopilot.stop();
+        }
         car.reset();
         window.buzzer.stopAlarm();
         alarmBanner.style.display = 'none';
         updateGearAndBrakeUI();
-        coachHintText.textContent = '已重置回起點（P 檔安全停車中）。打入 D 檔即可開始練習！';
-        if (hostPeer) {
+        coachHintText.textContent = '已重置回起點（P 檔安全停車中）。切入 D 檔並點放煞車即可出發！';
+        if (hostPeer && !keepAutopilot) {
             hostPeer.send({ type: 'status_reset' });
         }
     }
 
     btnDemoMode.addEventListener('click', toggleDemoMode);
-    btnResetMain.addEventListener('click', resetCarToStart);
+    btnResetMain.addEventListener('click', () => resetCarToStart(false));
 
     btnSpeedMode.addEventListener('click', () => {
         isSlowTrainingSpeed = !isSlowTrainingSpeed;
@@ -622,20 +657,29 @@ document.addEventListener('DOMContentLoaded', () => {
         gearDisplay.textContent = car.gear;
         gearDisplay.className = `gear-badge ${car.gear}`;
 
+        Object.entries(pcGearButtons).forEach(([g, btn]) => {
+            if (!btn) return;
+            if (g === car.gear) {
+                btn.className = `pc-gear-btn active ${g}`;
+            } else {
+                btn.className = `pc-gear-btn ${g}`;
+            }
+        });
+
         if (car.gear === 'P') {
             brakeStatusDisplay.textContent = 'P 檔停車中';
             brakeStatusDisplay.className = 'brake-status-badge held';
         } else if (car.isBraking) {
-            brakeStatusDisplay.textContent = '煞車踩住 (停止)';
+            brakeStatusDisplay.textContent = '🔴 已煞停 (點此起步)';
             brakeStatusDisplay.className = 'brake-status-badge held';
         } else {
-            brakeStatusDisplay.textContent = '怠速滑行中';
+            brakeStatusDisplay.textContent = '🟢 怠速滑行 (點此煞車)';
             brakeStatusDisplay.className = 'brake-status-badge released';
         }
     }
 
     // ==========================================
-    // 鳥瞰迷你地圖繪製 (包含動態倒車線)
+    // 鳥瞰迷你地圖繪製 (與 3D 方向 1:1 同步：上=-Z, 左=-X, 右=+X)
     // ==========================================
     function renderMinimap() {
         const w = minimapCanvas.width = 240;
@@ -644,13 +688,13 @@ document.addEventListener('DOMContentLoaded', () => {
         minimapCtx.fillStyle = '#171e28';
         minimapCtx.fillRect(0, 0, w, h);
 
-        const scale = 6.4;
-        const originX = 184;
-        const originY = 171;
+        const scale = 6.6;
+        const originX = 186.7;
+        const originY = 166.5;
 
         const toMap = (worldX, worldZ) => ({
             x: originX + worldX * scale,
-            y: originY - worldZ * scale
+            y: originY + worldZ * scale
         });
 
         // 道路外框白線
@@ -702,21 +746,19 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
-        // 車身方塊
-        const cosH = Math.cos(car.heading);
-        const sinH = Math.sin(car.heading);
+        // 車身方塊 (局部 -Z 為車頭前方)
         const hw = car.width / 2;
         const hl = car.length / 2;
 
         const corners = [
-            { x: -hw, z: hl },
-            { x: hw, z: hl },
-            { x: hw, z: -hl },
-            { x: -hw, z: -hl }
-        ].map(pt => toMap(
-            car.x + (pt.x * cosH + pt.z * sinH),
-            car.z + (-pt.x * sinH + pt.z * cosH)
-        ));
+            { x: -hw, z: -hl }, // 左前
+            { x: hw, z: -hl },  // 右前
+            { x: hw, z: hl },   // 右後
+            { x: -hw, z: hl }   // 左後
+        ].map(pt => {
+            const wp = car.localToWorld(pt.x, pt.z);
+            return toMap(wp.x, wp.z);
+        });
 
         minimapCtx.fillStyle = car.isPressed ? '#ff1744' : '#38bdf8';
         minimapCtx.beginPath();
@@ -730,9 +772,17 @@ document.addEventListener('DOMContentLoaded', () => {
         minimapCtx.lineWidth = 1.2;
         minimapCtx.stroke();
 
+        // 車頭亮黃線標記
+        minimapCtx.strokeStyle = '#facc15';
+        minimapCtx.lineWidth = 2.5;
+        minimapCtx.beginPath();
+        minimapCtx.moveTo(corners[0].x, corners[0].y);
+        minimapCtx.lineTo(corners[1].x, corners[1].y);
+        minimapCtx.stroke();
+
         // 四個輪胎壓線狀態
         const tires = car.getTireWorldPositions();
-        Object.entries(tires).forEach(([key, tire]) => {
+        Object.values(tires).forEach(tire => {
             const tp = toMap(tire.x, tire.z);
             const hit = track.checkTireCollision(tire);
 
@@ -762,11 +812,16 @@ document.addEventListener('DOMContentLoaded', () => {
         if (autopilot.active) return;
 
         if (car.gear === 'P') {
-            coachHintText.textContent = '【P 檔停車中】準備出發時，請打入 D 檔前進，對齊車道中央緩慢前行。';
+            coachHintText.textContent = '【P 檔停車中】準備出發時，請切入 D 檔並點一下「煞車」放開即可緩慢前行。';
             return;
         }
 
-        const { index, zone } = track.getZoneInfo(car.x, car.z);
+        if (car.isBraking) {
+            coachHintText.textContent = `【${car.gear} 檔煞車鎖定中】再點一下「煞車」鍵放開，車輛就會怠速滑行！`;
+            return;
+        }
+
+        const { index } = track.getZoneInfo(car.x, car.z);
 
         if (car.gear === 'D') {
             if (index < 40) {
@@ -778,19 +833,46 @@ document.addEventListener('DOMContentLoaded', () => {
             } else if (index < 275) {
                 coachHintText.textContent = '【第二彎（右彎）】改看右後照鏡：維持右前門把與黑管約 1 個拳頭寬度。';
             } else {
-                coachHintText.textContent = '【終點停止線】前輪停妥白線內，踩下煞車，準備切換 R 檔進行倒車！';
+                coachHintText.textContent = '【終點停止線】前輪停妥白線內，點擊煞車停住，再切 R 檔倒車！';
             }
         } else if (car.gear === 'R') {
             if (index > 250) {
-                coachHintText.textContent = '【倒車第一彎】切換 R 檔，方向盤向右打滿，看右後照鏡保持右門把與黑管 1 拳寬。';
+                coachHintText.textContent = '【倒車第一彎】R 檔右轉，看右後照鏡保持右門把與黑管 1 拳寬。';
             } else if (index > 155) {
                 coachHintText.textContent = '【倒車交接處】車身與安全島平行時迅速回正 1.5 圈，直線向後倒退。';
             } else if (index > 40) {
-                coachHintText.textContent = '【倒車第二彎】換看左後照鏡，方向盤向左打滿 1.5 圈，維持左門把與黑管 1 拳寬。';
+                coachHintText.textContent = '【倒車第二彎】換看左後照鏡，方向盤向左轉，維持左門把與黑管 1 拳寬。';
             } else {
                 coachHintText.textContent = '【倒車出彎完成】車身回到起跑直線，回正方向盤，平穩退回起點停止線！';
             }
         }
+    }
+
+    function renderMirrorsToCanvases() {
+        const dpr = renderer.getPixelRatio();
+        const glCanvas = renderer.domElement;
+        const srcX = 0;
+        const srcY = glCanvas.height - MIRROR_H * dpr;
+        const srcW = MIRROR_W * dpr;
+        const srcH = MIRROR_H * dpr;
+
+        renderer.setScissorTest(true);
+        renderer.setViewport(0, 0, MIRROR_W, MIRROR_H);
+        renderer.setScissor(0, 0, MIRROR_W, MIRROR_H);
+
+        // 左照後鏡
+        renderer.clear(true, true, false);
+        renderer.render(scene, leftMirrorCamera);
+        leftMirrorCtx.clearRect(0, 0, leftMirrorCanvas.width, leftMirrorCanvas.height);
+        leftMirrorCtx.drawImage(glCanvas, srcX, srcY, srcW, srcH, 0, 0, leftMirrorCanvas.width, leftMirrorCanvas.height);
+
+        // 右照後鏡
+        renderer.clear(true, true, false);
+        renderer.render(scene, rightMirrorCamera);
+        rightMirrorCtx.clearRect(0, 0, rightMirrorCanvas.width, rightMirrorCanvas.height);
+        rightMirrorCtx.drawImage(glCanvas, srcX, srcY, srcW, srcH, 0, 0, rightMirrorCanvas.width, rightMirrorCanvas.height);
+
+        renderer.setScissorTest(false);
     }
 
     // ==========================================
@@ -832,23 +914,21 @@ document.addEventListener('DOMContentLoaded', () => {
         carMeshGroup.rotation.y = car.heading;
 
         if (steeringWheelMesh) {
-            steeringWheelMesh.rotation.z = - (car.steeringWheelAngle * Math.PI / 180);
+            steeringWheelMesh.rotation.z = -(car.steeringWheelAngle * Math.PI / 180);
         }
 
-        // 更新主視角 (駕駛第一人稱視角)
+        // 更新主視角 (駕駛第一人稱視角，朝向車頭前方 -Z)
         const eye = car.getDriverEyePosition();
         mainCamera.position.set(eye.x, eye.y, eye.z);
 
-        const lookDist = 15;
-        mainCamera.lookAt(
-            car.x + Math.sin(car.heading) * lookDist,
-            eye.y - 0.25,
-            car.z + Math.cos(car.heading) * lookDist
-        );
+        const lookTarget = car.localToWorld(-0.18, -15);
+        mainCamera.lookAt(lookTarget.x, eye.y - 0.25, lookTarget.z);
 
         updateMirrors();
 
-        // 渲染主畫面與雙側後照鏡
+        // 先渲染左右照後鏡並拷貝至鏡像 Canvas，再清空渲染完整主視角
+        renderMirrorsToCanvases();
+
         const width = window.innerWidth;
         const height = window.innerHeight;
         renderer.setViewport(0, 0, width, height);
@@ -856,26 +936,6 @@ document.addEventListener('DOMContentLoaded', () => {
         renderer.setScissorTest(false);
         renderer.clear();
         renderer.render(scene, mainCamera);
-
-        const mirrorW = 250;
-        const mirrorH = 155;
-        const mirrorBottomY = 24;
-
-        renderer.setScissorTest(true);
-
-        // 左照後鏡
-        renderer.setViewport(24, mirrorBottomY, mirrorW, mirrorH);
-        renderer.setScissor(24, mirrorBottomY, mirrorW, mirrorH);
-        renderer.clearDepth();
-        renderer.render(scene, leftMirrorCamera);
-
-        // 右照後鏡
-        renderer.setViewport(width - mirrorW - 24, mirrorBottomY, mirrorW, mirrorH);
-        renderer.setScissor(width - mirrorW - 24, mirrorBottomY, mirrorW, mirrorH);
-        renderer.clearDepth();
-        renderer.render(scene, rightMirrorCamera);
-
-        renderer.setScissorTest(false);
 
         // HUD 數據更新
         updateGearAndBrakeUI();
@@ -885,14 +945,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
         renderMinimap();
 
-        // 發送遙測資料給手機端
+        // 發送遙測資料給手機端 (不強制覆蓋手機端剛切換的煞車與檔位)
         if (hostPeer && Math.floor(currentTime / 16) % 10 === 0) {
-            hostPeer.send({
+            const payload = {
                 type: 'telemetry',
                 isPressed: car.isPressed,
-                gear: car.gear,
                 angle: car.steeringWheelAngle
-            });
+            };
+            if (autopilot.active) {
+                payload.gear = car.gear;
+                payload.isBraking = car.isBraking;
+            }
+            hostPeer.send(payload);
         }
     }
 
@@ -916,10 +980,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else if (data.type === 'gear') {
                     if (!autopilot.active) {
                         car.setGear(data.gear);
+                        if (typeof data.braking === 'boolean') {
+                            car.setBrake(data.braking);
+                        }
+                        updateGearAndBrakeUI();
+                    }
+                } else if (data.type === 'control_state') {
+                    if (!autopilot.active) {
+                        if (data.gear) car.setGear(data.gear);
+                        if (typeof data.braking === 'boolean') car.setBrake(data.braking);
+                        if (typeof data.angle === 'number') car.setSteeringWheelAngle(data.angle);
                         updateGearAndBrakeUI();
                     }
                 } else if (data.type === 'reset') {
-                    resetCarToStart();
+                    resetCarToStart(false);
                 }
             },
             (status, info) => {

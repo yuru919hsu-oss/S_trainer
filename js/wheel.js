@@ -1,5 +1,5 @@
 // Mobile Steering Wheel Controller Logic
-// 手機端控制器：P/D/R 檔位、智慧煞車 (點擊鎖定/長按)、540度體感陀螺儀、全螢幕適配
+// 手機端控制器：P/D/R 檔位、明確點擊切換煞車 (無長按誤判)、540度體感陀螺儀、全螢幕適配
 
 document.addEventListener('DOMContentLoaded', () => {
     // DOM 元素
@@ -13,6 +13,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnGearD = document.getElementById('btn-gear-d');
     const btnGearR = document.getElementById('btn-gear-r');
     const brakePedal = document.getElementById('brake-pedal');
+    const pedalIcon = brakePedal.querySelector('.pedal-icon');
+    const pedalTitle = brakePedal.querySelector('.pedal-title');
     const pedalSubText = document.getElementById('pedal-sub-text');
 
     const btnCalibrate = document.getElementById('btn-calibrate');
@@ -20,18 +22,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnEnableGyro = document.getElementById('btn-enable-gyro');
 
     // 控制器狀態
-    let currentAngle = 0; // -540 ~ +540 度
+    let currentAngle = 0; // -540 ~ +540 度 (負值向左，正值向右)
     const maxAngle = 540;
     let lastRawAngle = null;
     let gyroEnabled = false;
-    let isTouchingWheel = false;
+
+    let wheelPointerId = null;
     let touchStartAngle = 0;
     let wheelAngleOnTouchStart = 0;
 
     let currentGear = 'P'; // 預設 P 檔停車
-    let isAutoHeld = true; // 智慧煞車預設鎖定煞停
-    let isHoldingBrake = false;
-    let touchStartTime = 0;
+    let isBrakeHeld = true; // 預設煞停鎖定
+    let lastBrakeTapTime = 0;
 
     // 從網址讀取房間代號 (例如 ?room=scurve-1234)
     const urlParams = new URLSearchParams(window.location.search);
@@ -48,16 +50,22 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (data.isPressed && navigator.vibrate) {
                         navigator.vibrate(120); // 壓線手機震動反饋
                     }
-                    if (data.gear && data.gear !== currentGear) {
-                        updateGearUI(data.gear, false);
+                    // 示範模式運行中，同步電腦端檔位與煞車顯示
+                    if (data.gear && (data.gear !== currentGear || (typeof data.isBraking === 'boolean' && data.isBraking !== isBrakeHeld))) {
+                        applyRemoteState(data.gear, typeof data.isBraking === 'boolean' ? data.isBraking : isBrakeHeld);
                     }
+                } else if (data.type === 'sync_state') {
+                    applyRemoteState(data.gear || currentGear, typeof data.isBraking === 'boolean' ? data.isBraking : isBrakeHeld);
+                } else if (data.type === 'status_reset') {
+                    lastRawAngle = null;
+                    updateWheelUI(0, false);
+                    applyRemoteState('P', true);
                 }
             },
             (status) => {
                 if (status === 'connected') {
                     connText.textContent = '已連線電腦';
                     connDot.className = 'conn-dot connected';
-                    // 連線成功發送初始狀態
                     syncAllStateToHost();
                 } else if (status === 'disconnected') {
                     connText.textContent = '連線中斷';
@@ -74,9 +82,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function syncAllStateToHost() {
         if (!peerClient) return;
-        peerClient.send({ type: 'gear', gear: currentGear });
-        peerClient.send({ type: 'brake', braking: isAutoHeld || currentGear === 'P' });
-        peerClient.send({ type: 'steering', angle: currentAngle });
+        peerClient.send({
+            type: 'control_state',
+            gear: currentGear,
+            braking: currentGear === 'P' ? true : isBrakeHeld,
+            angle: currentAngle
+        });
     }
 
     function sendSteering(angle) {
@@ -89,7 +100,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 更新方向盤角度與 UI
-    function updateWheelUI(angle) {
+    function updateWheelUI(angle, notifyHost = true) {
         currentAngle = Math.max(-maxAngle, Math.min(maxAngle, angle));
         virtualWheel.style.transform = `rotate(${currentAngle}deg)`;
 
@@ -104,80 +115,91 @@ document.addEventListener('DOMContentLoaded', () => {
             turnsBadge.className = isLock ? 'turns-badge locked' : 'turns-badge';
         }
 
-        sendSteering(currentAngle);
+        if (notifyHost) {
+            sendSteering(currentAngle);
+        }
     }
 
-    // 檔位切換處理
-    function updateGearUI(gear, notifyHost = true) {
-        currentGear = gear;
+    function renderGearAndBrakeUI() {
         [btnGearP, btnGearD, btnGearR].forEach(btn => btn.classList.remove('active'));
 
-        if (gear === 'P') {
+        if (currentGear === 'P') {
             btnGearP.classList.add('active');
             gearIndicatorPill.textContent = 'P 檔 (停車)';
             gearIndicatorPill.className = 'gear-indicator-pill P';
-            // 打入 P 檔自動啟動煞車鎖定
-            setBrakeState(true);
-        } else if (gear === 'D') {
+
+            brakePedal.classList.remove('released');
+            brakePedal.classList.add('auto-held');
+            pedalIcon.textContent = '🅿️';
+            pedalTitle.textContent = 'P 檔停車中';
+            pedalSubText.textContent = '先切 D/R 檔再點煞車出發';
+            return;
+        }
+
+        if (currentGear === 'D') {
             btnGearD.classList.add('active');
             gearIndicatorPill.textContent = 'D 檔 (前進)';
             gearIndicatorPill.className = 'gear-indicator-pill D';
-        } else if (gear === 'R') {
+        } else if (currentGear === 'R') {
             btnGearR.classList.add('active');
             gearIndicatorPill.textContent = 'R 檔 (倒退)';
             gearIndicatorPill.className = 'gear-indicator-pill R';
         }
 
-        if (notifyHost && peerClient) {
-            peerClient.send({ type: 'gear', gear: gear });
-        }
-    }
-
-    btnGearP.addEventListener('click', () => updateGearUI('P'));
-    btnGearD.addEventListener('click', () => updateGearUI('D'));
-    btnGearR.addEventListener('click', () => updateGearUI('R'));
-
-    // 智慧煞車狀態控制
-    function setBrakeState(braking) {
-        isAutoHeld = braking;
-        if (braking) {
+        if (isBrakeHeld) {
+            brakePedal.classList.remove('released');
             brakePedal.classList.add('auto-held');
-            pedalSubText.textContent = '已煞停 (點擊出發)';
+            pedalIcon.textContent = '🛑';
+            pedalTitle.textContent = '已煞停';
+            pedalSubText.textContent = '▶ 點一下放開煞車起步';
         } else {
             brakePedal.classList.remove('auto-held');
-            pedalSubText.textContent = '怠速滑行中 (點擊煞車)';
-        }
-        if (peerClient) {
-            peerClient.send({ type: 'brake', braking: braking });
+            brakePedal.classList.add('released');
+            pedalIcon.textContent = '🚗';
+            pedalTitle.textContent = '怠速滑行中';
+            pedalSubText.textContent = '🛑 點一下立即煞停';
         }
     }
 
-    // 煞車踏板互動：短按切換 (Auto-Hold 鎖定/解鎖)，長按按住煞車
+    function applyRemoteState(gear, braking) {
+        currentGear = gear;
+        isBrakeHeld = gear === 'P' ? true : !!braking;
+        renderGearAndBrakeUI();
+    }
+
+    // 檔位切換處理 (D/R/P 明確送出完整控制狀態)
+    function selectGear(gear) {
+        currentGear = gear;
+        if (gear === 'P') {
+            isBrakeHeld = true;
+        }
+        renderGearAndBrakeUI();
+        syncAllStateToHost();
+    }
+
+    btnGearP.addEventListener('click', () => selectGear('P'));
+    btnGearD.addEventListener('click', () => selectGear('D'));
+    btnGearR.addEventListener('click', () => selectGear('R'));
+
+    // 煞車踏板：純點擊切換 (點擊一下立刻煞停 / 再點一下立刻放開，完全不受按壓秒數影響)
     brakePedal.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        touchStartTime = Date.now();
-        isHoldingBrake = true;
-        brakePedal.classList.add('braking');
-        if (peerClient) peerClient.send({ type: 'brake', braking: true });
-    });
+        const now = Date.now();
+        if (now - lastBrakeTapTime < 150) return; // 防連點抖動
+        lastBrakeTapTime = now;
 
-    window.addEventListener('pointerup', (e) => {
-        if (!isHoldingBrake) return;
-        isHoldingBrake = false;
-        brakePedal.classList.remove('braking');
-
-        const holdDuration = Date.now() - touchStartTime;
-        if (holdDuration < 320) {
-            // 短按：切換 Auto-Hold 狀態
-            setBrakeState(!isAutoHeld);
-        } else {
-            // 長按放開：恢復先前狀態或放開
-            if (currentGear === 'P') {
-                setBrakeState(true);
-            } else {
-                setBrakeState(false);
-            }
+        if (currentGear === 'P') {
+            // 在 P 檔提醒先打入 D 或 R 檔
+            pedalSubText.textContent = '⚠️ 請先切換 D 或 R 檔！';
+            if (navigator.vibrate) navigator.vibrate(50);
+            setTimeout(renderGearAndBrakeUI, 1000);
+            return;
         }
+
+        isBrakeHeld = !isBrakeHeld;
+        renderGearAndBrakeUI();
+        syncAllStateToHost();
+        if (navigator.vibrate) navigator.vibrate(30);
     });
 
     // 陀螺儀體感事件處理 (橫握與直握自適應)
@@ -206,7 +228,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
         lastRawAngle = rawAngle;
 
-        // 靈敏度係數 (轉向平滑自然)
         const sensitivity = 1.35;
         updateWheelUI(currentAngle + delta * sensitivity);
     }
@@ -238,7 +259,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     btnEnableGyro.addEventListener('click', requestGyroPermission);
 
-    // 觸控方向盤備用拖曳
+    // 觸控方向盤備用拖曳 (獨立追蹤 pointerId，避免與按煞車/換檔手指衝突)
     function getTouchAngle(touch, elem) {
         const rect = elem.getBoundingClientRect();
         const centerX = rect.left + rect.width / 2;
@@ -247,14 +268,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     virtualWheel.addEventListener('pointerdown', (e) => {
-        isTouchingWheel = true;
+        if (wheelPointerId !== null) return;
+        wheelPointerId = e.pointerId;
         touchStartAngle = getTouchAngle(e, virtualWheel);
         wheelAngleOnTouchStart = currentAngle;
         e.preventDefault();
     });
 
     window.addEventListener('pointermove', (e) => {
-        if (!isTouchingWheel) return;
+        if (e.pointerId !== wheelPointerId) return;
         const currentTouchAngle = getTouchAngle(e, virtualWheel);
         let diff = currentTouchAngle - touchStartAngle;
         if (diff > 180) diff -= 360;
@@ -263,9 +285,14 @@ document.addEventListener('DOMContentLoaded', () => {
         updateWheelUI(wheelAngleOnTouchStart + diff * 1.5);
     });
 
-    window.addEventListener('pointerup', () => {
-        isTouchingWheel = false;
-    });
+    const endWheelDrag = (e) => {
+        if (e.pointerId === wheelPointerId) {
+            wheelPointerId = null;
+        }
+    };
+
+    window.addEventListener('pointerup', endWheelDrag);
+    window.addEventListener('pointercancel', endWheelDrag);
 
     // 一鍵校準 (歸零)
     btnCalibrate.addEventListener('click', () => {
@@ -277,14 +304,14 @@ document.addEventListener('DOMContentLoaded', () => {
     btnReset.addEventListener('click', () => {
         lastRawAngle = null;
         updateWheelUI(0);
-        updateGearUI('P');
-        setBrakeState(true);
+        currentGear = 'P';
+        isBrakeHeld = true;
+        renderGearAndBrakeUI();
         if (peerClient) {
             peerClient.send({ type: 'reset' });
         }
     });
 
     // 初始進入狀態：P 檔、煞停鎖定
-    updateGearUI('P');
-    setBrakeState(true);
+    renderGearAndBrakeUI();
 });

@@ -31,8 +31,16 @@ class HostPeerConnection {
 
             this.peer.on('connection', (connection) => {
                 this.conn = connection;
-                console.log('Phone connected!');
-                if (this.onStatus) this.onStatus('connected', this.conn.peer);
+                const notifyConnected = () => {
+                    console.log('Phone connected!');
+                    if (this.onStatus) this.onStatus('connected', this.conn.peer);
+                };
+
+                if (this.conn.open) {
+                    notifyConnected();
+                } else {
+                    this.conn.on('open', notifyConnected);
+                }
 
                 this.conn.on('data', (data) => {
                     if (this.onData) this.onData(data);
@@ -95,7 +103,7 @@ class PhonePeerConnection {
 
     connectToHost() {
         if (!this.targetRoomId) return;
-        this.conn = this.peer.connect(this.targetRoomId, { reliable: false });
+        this.conn = this.peer.connect(this.targetRoomId, { reliable: true });
 
         this.conn.on('open', () => {
             if (this.onStatus) this.onStatus('connected');
