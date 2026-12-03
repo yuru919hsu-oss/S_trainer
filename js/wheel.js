@@ -1,5 +1,5 @@
 // Mobile Steering Wheel Controller Logic
-// 手機端控制器：P/D/R 檔位、明確點擊切換煞車 (無長按誤判)、540度體感陀螺儀、全螢幕適配
+// 手機端控制器：3D 旋轉矩陣連續 540° 體感、靈敏度切換 (1x/3x/6x)、P/D/R 檔位、純點擊煞車
 
 document.addEventListener('DOMContentLoaded', () => {
     // DOM 元素
@@ -20,22 +20,30 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnCalibrate = document.getElementById('btn-calibrate');
     const btnReset = document.getElementById('btn-reset');
     const btnEnableGyro = document.getElementById('btn-enable-gyro');
+    const btnSensitivity = document.getElementById('btn-sensitivity');
 
     // 控制器狀態
     let currentAngle = 0; // -540 ~ +540 度 (負值向左，正值向右)
     const maxAngle = 540;
-    let lastRawAngle = null;
+    let prevRotMatrix = null;
     let gyroEnabled = false;
+
+    // 靈敏度模式：1x (真實1.5圈，需直向鎖定), 3x (轉180°打滿), 6x (微轉±90°即打滿，防橫屏翻轉)
+    const sensitivityModes = [
+        { scale: 1.0, label: '靈敏度: 1x 真實' },
+        { scale: 3.0, label: '靈敏度: 3x 省力' },
+        { scale: 6.0, label: '靈敏度: 6x 防翻轉' }
+    ];
+    let sensitivityIndex = 0;
 
     let wheelPointerId = null;
     let touchStartAngle = 0;
     let wheelAngleOnTouchStart = 0;
 
-    let currentGear = 'P'; // 預設 P 檔停車
-    let isBrakeHeld = true; // 預設煞停鎖定
+    let currentGear = 'P';
+    let isBrakeHeld = true;
     let lastBrakeTapTime = 0;
 
-    // 從網址讀取房間代號 (例如 ?room=scurve-1234)
     const urlParams = new URLSearchParams(window.location.search);
     const roomId = urlParams.get('room');
 
@@ -48,16 +56,15 @@ document.addEventListener('DOMContentLoaded', () => {
             (data) => {
                 if (data.type === 'telemetry') {
                     if (data.isPressed && navigator.vibrate) {
-                        navigator.vibrate(120); // 壓線手機震動反饋
+                        navigator.vibrate(120);
                     }
-                    // 示範模式運行中，同步電腦端檔位與煞車顯示
                     if (data.gear && (data.gear !== currentGear || (typeof data.isBraking === 'boolean' && data.isBraking !== isBrakeHeld))) {
                         applyRemoteState(data.gear, typeof data.isBraking === 'boolean' ? data.isBraking : isBrakeHeld);
                     }
                 } else if (data.type === 'sync_state') {
                     applyRemoteState(data.gear || currentGear, typeof data.isBraking === 'boolean' ? data.isBraking : isBrakeHeld);
                 } else if (data.type === 'status_reset') {
-                    lastRawAngle = null;
+                    prevRotMatrix = null;
                     updateWheelUI(0, false);
                     applyRemoteState('P', true);
                 }
@@ -99,7 +106,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // 更新方向盤角度與 UI
     function updateWheelUI(angle, notifyHost = true) {
         currentAngle = Math.max(-maxAngle, Math.min(maxAngle, angle));
         virtualWheel.style.transform = `rotate(${currentAngle}deg)`;
@@ -167,7 +173,6 @@ document.addEventListener('DOMContentLoaded', () => {
         renderGearAndBrakeUI();
     }
 
-    // 檔位切換處理 (D/R/P 明確送出完整控制狀態)
     function selectGear(gear) {
         currentGear = gear;
         if (gear === 'P') {
@@ -181,15 +186,14 @@ document.addEventListener('DOMContentLoaded', () => {
     btnGearD.addEventListener('click', () => selectGear('D'));
     btnGearR.addEventListener('click', () => selectGear('R'));
 
-    // 煞車踏板：純點擊切換 (點擊一下立刻煞停 / 再點一下立刻放開，完全不受按壓秒數影響)
+    // 煞車踏板：純點擊切換
     brakePedal.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         const now = Date.now();
-        if (now - lastBrakeTapTime < 150) return; // 防連點抖動
+        if (now - lastBrakeTapTime < 150) return;
         lastBrakeTapTime = now;
 
         if (currentGear === 'P') {
-            // 在 P 檔提醒先打入 D 或 R 檔
             pedalSubText.textContent = '⚠️ 請先切換 D 或 R 檔！';
             if (navigator.vibrate) navigator.vibrate(50);
             setTimeout(renderGearAndBrakeUI, 1000);
@@ -202,35 +206,60 @@ document.addEventListener('DOMContentLoaded', () => {
         if (navigator.vibrate) navigator.vibrate(30);
     });
 
-    // 陀螺儀體感事件處理 (橫握與直握自適應)
+    // ========================================================
+    // 3D 旋轉矩陣連續體感演算法 (徹底消除 90° 卡死與螢幕旋轉跳動)
+    // ========================================================
+    function eulerToRotationMatrix(alphaDeg, betaDeg, gammaDeg) {
+        const deg2rad = Math.PI / 180;
+        const a = (alphaDeg || 0) * deg2rad;
+        const b = (betaDeg || 0) * deg2rad;
+        const g = (gammaDeg || 0) * deg2rad;
+
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const cb = Math.cos(b), sb = Math.sin(b);
+        const cg = Math.cos(g), sg = Math.sin(g);
+
+        // W3C DeviceOrientation 旋轉矩陣 R = Rz(alpha) * Rx(beta) * Ry(gamma)
+        return [
+            [ca * cg - sa * sb * sg, -sa * cb, ca * sg + sa * sb * cg],
+            [sa * cg + ca * sb * sg,  ca * cb, sa * sg - ca * sb * cg],
+            [-cb * sg,                sb,      cb * cg]
+        ];
+    }
+
     function handleDeviceOrientation(e) {
         if (!gyroEnabled) return;
+        if (e.alpha === null && e.beta === null && e.gamma === null) return;
 
-        let rawAngle = 0;
-        const orientation = window.orientation || (screen.orientation ? screen.orientation.angle : 0) || 0;
-
-        if (orientation === 90 || orientation === -90) {
-            rawAngle = e.beta;
-        } else {
-            rawAngle = e.gamma;
-        }
-
-        if (rawAngle === null || rawAngle === undefined) return;
-
-        if (lastRawAngle === null) {
-            lastRawAngle = rawAngle;
+        const currR = eulerToRotationMatrix(e.alpha, e.beta, e.gamma);
+        if (prevRotMatrix === null) {
+            prevRotMatrix = currR;
             return;
         }
 
-        let delta = rawAngle - lastRawAngle;
-        if (delta > 180) delta -= 360;
-        if (delta < -180) delta += 360;
+        // 計算相對旋轉 dR = prevR^T * currR 的 Z 軸分量 (繞手機螢幕法線旋轉)
+        // dR[0][0] = dot(col0(prev), col0(curr)), dR[1][0] = dot(col1(prev), col0(curr))
+        const dR00 = prevRotMatrix[0][0] * currR[0][0] + prevRotMatrix[1][0] * currR[1][0] + prevRotMatrix[2][0] * currR[2][0];
+        const dR10 = prevRotMatrix[0][1] * currR[0][0] + prevRotMatrix[1][1] * currR[1][0] + prevRotMatrix[2][1] * currR[2][0];
 
-        lastRawAngle = rawAngle;
+        prevRotMatrix = currR;
 
-        const sensitivity = 1.35;
-        updateWheelUI(currentAngle + delta * sensitivity);
+        // 順時針旋轉為負 Z 軸角度，取負號使向右轉為正值 (+540°)
+        const deltaDeg = -Math.atan2(dR10, dR00) * (180 / Math.PI);
+
+        // 過濾極端感應雜訊
+        if (Math.abs(deltaDeg) > 45) return;
+
+        const scale = sensitivityModes[sensitivityIndex].scale;
+        updateWheelUI(currentAngle + deltaDeg * scale);
     }
+
+    // 靈敏度循環切換
+    btnSensitivity.addEventListener('click', () => {
+        sensitivityIndex = (sensitivityIndex + 1) % sensitivityModes.length;
+        btnSensitivity.querySelector('.btn-txt').textContent = sensitivityModes[sensitivityIndex].label;
+        if (navigator.vibrate) navigator.vibrate(25);
+    });
 
     // 請求陀螺儀權限 (iOS 13+ 必備)
     async function requestGyroPermission() {
@@ -239,6 +268,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const response = await DeviceOrientationEvent.requestPermission();
                 if (response === 'granted') {
                     gyroEnabled = true;
+                    prevRotMatrix = null;
                     btnEnableGyro.classList.add('primary');
                     btnEnableGyro.querySelector('.btn-txt').textContent = '體感運作中';
                     window.addEventListener('deviceorientation', handleDeviceOrientation, true);
@@ -251,6 +281,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } else {
             gyroEnabled = true;
+            prevRotMatrix = null;
             btnEnableGyro.classList.add('primary');
             btnEnableGyro.querySelector('.btn-txt').textContent = '體感運作中';
             window.addEventListener('deviceorientation', handleDeviceOrientation, true);
@@ -259,7 +290,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     btnEnableGyro.addEventListener('click', requestGyroPermission);
 
-    // 觸控方向盤備用拖曳 (獨立追蹤 pointerId，避免與按煞車/換檔手指衝突)
+    // 觸控方向盤備用拖曳 (獨立追蹤 pointerId)
     function getTouchAngle(touch, elem) {
         const rect = elem.getBoundingClientRect();
         const centerX = rect.left + rect.width / 2;
@@ -296,13 +327,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 一鍵校準 (歸零)
     btnCalibrate.addEventListener('click', () => {
-        lastRawAngle = null;
+        prevRotMatrix = null;
         updateWheelUI(0);
     });
 
-    // 一鍵重置回起點 (重置方向盤歸零、切回 P 檔、啟動煞停)
+    // 一鍵重置回起點
     btnReset.addEventListener('click', () => {
-        lastRawAngle = null;
+        prevRotMatrix = null;
         updateWheelUI(0);
         currentGear = 'P';
         isBrakeHeld = true;
@@ -312,6 +343,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // 初始進入狀態：P 檔、煞停鎖定
+    // 初始進入狀態
     renderGearAndBrakeUI();
 });

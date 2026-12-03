@@ -1021,6 +1021,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const phoneUrl = `${baseUrl}/wheel.html?room=${roomId}`;
         phoneUrlInput.value = phoneUrl;
 
+        const localhostWarning = document.getElementById('localhost-warning');
+        if (localhostWarning) {
+            const host = window.location.hostname;
+            localhostWarning.style.display = (host === 'localhost' || host === '127.0.0.1' || host === '') ? 'block' : 'none';
+        }
+
         new QRCode(qrcodeContainer, {
             text: phoneUrl,
             width: 200,

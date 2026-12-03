@@ -4,18 +4,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>S 型彎（曲線進退）擬真模擬器 - 電腦駕駛視角</title>
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=2.2">
     <!-- CDN 開源函式庫 (完全免費) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 
     <!-- 專案模組 -->
-    <script src="js/sound.js"></script>
-    <script src="js/track.js"></script>
-    <script src="js/car.js"></script>
-    <script src="js/webrtc.js"></script>
-    <script src="js/app.js"></script>
+    <script src="js/sound.js?v=2.2"></script>
+    <script src="js/track.js?v=2.2"></script>
+    <script src="js/car.js?v=2.2"></script>
+    <script src="js/webrtc.js?v=2.2"></script>
+    <script src="js/app.js?v=2.2"></script>
 </head>
 <body>
     <!-- Three.js 3D 渲染畫布容器 -->
@@ -130,6 +130,10 @@
         <div class="modal-card">
             <h2>📱 手機無線方向盤配對</h2>
             <p>請用手機相機掃描下方 QR Code，立即開啟方向盤控制器（免安裝任何 App）</p>
+            <p id="localhost-warning" style="display:none; color:#fbbf24; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); border-radius:8px; padding:8px 10px; font-size:0.8rem; margin-bottom:12px;">
+                ⚠️ 目前網址為 <code>localhost</code>，手機掃碼會找不到電腦！<br>
+                手機連線測試請改用 <b>GitHub Pages 網址</b>，或於電腦改開區網 IP（<code>http://電腦IP:8000</code>）再掃碼。
+            </p>
 
             <div id="qrcode-container"></div>
 

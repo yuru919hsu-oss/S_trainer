@@ -4,11 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>S型彎練習 - 手機方向盤控制器</title>
-    <link rel="stylesheet" href="css/wheel.css">
+    <link rel="stylesheet" href="css/wheel.css?v=2.2">
     <!-- PeerJS 免費點對點 WebRTC 函式庫 -->
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-    <script src="js/webrtc.js"></script>
-    <script src="js/wheel.js"></script>
+    <script src="js/webrtc.js?v=2.2"></script>
+    <script src="js/wheel.js?v=2.2"></script>
 </head>
 <body>
     <div id="wheel-app">
@@ -26,9 +26,9 @@
             </div>
         </header>
 
-        <!-- 橫向專屬 3 欄式主控面板 (完全適配 Safari 橫屏不裁切) -->
+        <!-- 自適應橫屏 3 欄 / 直屏上下主控面板 -->
         <main class="landscape-dashboard">
-            <!-- 左欄：排檔桿 (P/D/R) 與 智慧煞車踏板 -->
+            <!-- 左欄 / 底部：排檔桿 (P/D/R) 與 智慧煞車踏板 -->
             <section class="dash-col col-left">
                 <div class="gear-group">
                     <button id="btn-gear-p" class="btn-gear active P" data-gear="P">P 檔</button>
@@ -36,15 +36,15 @@
                     <button id="btn-gear-r" class="btn-gear R" data-gear="R">R 檔</button>
                 </div>
 
-                <!-- 智慧煞車踏板 (按一下煞停鎖定 / 再按一次怠速滑行，亦支援長按) -->
+                <!-- 智慧煞車踏板 (按一下煞停鎖定 / 再按一次怠速滑行) -->
                 <button id="brake-pedal" class="brake-pedal auto-held">
-                    <span class="pedal-icon">🛑</span>
-                    <span class="pedal-title">煞 車</span>
-                    <span id="pedal-sub-text" class="pedal-sub">已煞停 (點擊出發)</span>
+                    <span class="pedal-icon">🅿️</span>
+                    <span class="pedal-title">P 檔停車中</span>
+                    <span id="pedal-sub-text" class="pedal-sub">先切 D/R 檔再點煞車出發</span>
                 </button>
             </section>
 
-            <!-- 中欄：虛擬方向盤本體 (支援陀螺儀與滑動) -->
+            <!-- 中欄 / 頂部：虛擬方向盤本體 (支援 3D 陀螺儀連續 540° 與觸控滑動) -->
             <section class="dash-col col-center">
                 <div class="wheel-container">
                     <div id="virtual-wheel" class="virtual-wheel">
@@ -57,13 +57,20 @@
                         </div>
                     </div>
                 </div>
+                <div id="gyro-tip-banner" class="gyro-tip-banner">
+                    💡 iPhone 建議開啟「直向鎖定」轉滿 1.5 圈，或切換「6x 防翻轉」微轉操作
+                </div>
             </section>
 
-            <!-- 右欄：快捷功能鍵 (體感陀螺儀、校準歸零、重置回起點) -->
+            <!-- 右欄 / 中間：快捷功能鍵 -->
             <section class="dash-col col-right">
                 <button id="btn-enable-gyro" class="btn-action">
                     <span class="btn-icon">📱</span>
                     <span class="btn-txt">啟用體感陀螺儀</span>
+                </button>
+                <button id="btn-sensitivity" class="btn-action">
+                    <span class="btn-icon">🎛️</span>
+                    <span class="btn-txt">靈敏度: 1x 真實</span>
                 </button>
                 <button id="btn-calibrate" class="btn-action">
                     <span class="btn-icon">🎯</span>

@@ -137,19 +137,19 @@ body, html {
     color: #fca5a5;
 }
 
-/* 教練動態看點口訣字幕卡 (置於上方天空區域，完全不遮擋前方道路與方向盤) */
+/* 教練動態看點口訣字幕卡 (置於上方天空正中央，與左上標題及方向盤皆保持寬裕間距) */
 .coach-hint-card {
     position: absolute;
-    top: 132px;
-    left: 20px;
-    right: 296px;
-    margin: 0 auto;
-    max-width: 600px;
+    top: clamp(175px, 26vh, 235px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(620px, calc(100vw - 590px));
+    min-width: 340px;
     background: rgba(15, 23, 42, 0.86);
     backdrop-filter: blur(10px);
     border: 1.5px solid #38bdf8;
     border-radius: 12px;
-    padding: 8px 16px;
+    padding: 9px 18px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 16px rgba(56, 189, 248, 0.2);
     display: flex;
     align-items: center;
@@ -226,7 +226,7 @@ body, html {
 #alarm-banner {
     display: none;
     position: absolute;
-    top: 190px;
+    top: clamp(235px, 34vh, 300px);
     left: 0;
     right: 0;
     margin: 0 auto;

@@ -239,19 +239,29 @@ body, html {
 /* 中欄：虛擬方向盤 */
 .col-center {
     display: flex;
+    flex-direction: column;
     justify-content: center;
     align-items: center;
     position: relative;
+    gap: 4px;
+}
+
+.gyro-tip-banner {
+    font-size: 0.66rem;
+    color: #94a3b8;
+    text-align: center;
+    line-height: 1.2;
+    padding: 2px 6px;
 }
 
 .wheel-container {
     position: relative;
-    width: min(44vw, calc(100dvh - 54px));
-    height: min(44vw, calc(100dvh - 54px));
-    max-width: 220px;
-    max-height: 220px;
-    min-width: 140px;
-    min-height: 140px;
+    width: min(40vw, calc(100dvh - 76px));
+    height: min(40vw, calc(100dvh - 76px));
+    max-width: 215px;
+    max-height: 215px;
+    min-width: 130px;
+    min-height: 130px;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -381,12 +391,68 @@ body, html {
     color: #fca5a5;
 }
 
-@media (max-width: 600px) {
+@media (max-height: 440px) and (orientation: landscape) {
+    .col-right {
+        gap: 5px;
+    }
+    .btn-action {
+        flex-direction: row;
+        justify-content: flex-start;
+        padding: 4px 8px;
+        gap: 6px;
+    }
+    .btn-action .btn-icon {
+        font-size: 0.95rem;
+    }
+    .btn-action .btn-txt {
+        font-size: 0.7rem;
+    }
+}
+
+@media (max-width: 600px) and (orientation: landscape) {
     .landscape-dashboard {
-        grid-template-columns: 120px 1fr 120px;
+        grid-template-columns: 120px 1fr 126px;
         gap: 6px;
     }
     .btn-action .btn-txt {
         font-size: 0.68rem;
+    }
+}
+
+/* 直向鎖定模式專屬排版 (方便 iPhone 開啟控制中心「直向鎖定」後雙手轉滿 1.5 圈) */
+@media (orientation: portrait) {
+    .landscape-dashboard {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+    .col-center {
+        order: 1;
+        flex: 1;
+        height: auto;
+    }
+    .wheel-container {
+        width: min(64vw, 240px);
+        height: min(64vw, 240px);
+        max-width: 240px;
+        max-height: 240px;
+    }
+    .col-right {
+        order: 2;
+        height: auto;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+    .btn-action {
+        flex-direction: row;
+        padding: 10px 8px;
+        gap: 6px;
+    }
+    .col-left {
+        order: 3;
+        height: 148px;
+        flex-shrink: 0;
     }
 }
